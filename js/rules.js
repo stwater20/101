@@ -6,7 +6,7 @@ export const SEGMENTS = 8;
    高度跨了八個數量級，所以兩個里程碑之間用對數內插。 */
 export const MILESTONES = [
   { p: 0, h: 0, key: 'xinyi', name: '信義區', note: '還沒飛過自己的身高，鄰居以為只是煙火。' },
-  { p: 5, h: 508, key: 'tower', name: '101 塔尖', note: '超過自己原本的塔尖，底下剛好可以再放一棟 101。' },
+  { p: 5, h: 508, key: 'tower', name: '原本的塔尖', note: '離地面的距離，剛好可以再放一棟 101。' },
   { p: 12, h: 3952, key: 'yushan', name: '玉山', note: '跟玉山主峰一樣高，山頂的人正在等日出。' },
   { p: 19, h: 8849, key: 'everest', name: '聖母峰', note: '地面上已經沒有東西比你高了。' },
   { p: 27, h: 20000, key: 'ozone', name: '臭氧層', note: '雲都在腳下，先看到新年第一道曙光。' },
