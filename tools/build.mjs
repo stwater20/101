@@ -19,15 +19,14 @@ const FAQ = [
   ['這是台北 101 的官方遊戲嗎？', '不是。這是玩家自製的免費小遊戲，跟台北 101 大樓及其經營公司沒有關係。'],
 ];
 
-const SKY = { xinyi: ['#E2432C', 1], tower: ['#EA5530', 0], yushan: ['#F0743A', 0], everest: ['#FA9A48', 0], ozone: ['#FCD98F', 0], strato: ['#A5D8CF', 0], karman: ['#1F6C93', 1], iss: ['#1E4C78', 1], geo: ['#1F3C66', 1], moon: ['#18264A', 1], mars: ['#10172F', 1] };
 const table = `<table>
 <thead><tr><th scope="col">地點</th><th scope="col">高度</th><th scope="col">飛到這裡時</th></tr></thead>
 <tbody>
-${[...MILESTONES].reverse().map((m) => `<tr style="--bg:${SKY[m.key][0]};--fg:${SKY[m.key][1] ? '#fff' : '#16203D'}"><th scope="row">${m.name}</th><td>${m.h ? heightText(m.h) : '起飛點'}</td><td>${m.note}</td></tr>`).join('\n')}
+${[...MILESTONES].reverse().map((m) => `<tr><th scope="row"><img src="assets/pics/at-${m.key}.webp" width="320" height="160" loading="lazy" decoding="async" alt="">${m.name}</th><td>${m.h ? heightText(m.h) : '起飛點'}</td><td>${m.note}</td></tr>`).join('\n')}
 </tbody>
 </table>`;
 
-const og = existsSync(new URL('assets/og.png', root)) ? `assets/og.png?v=${createHash('sha256').update(readFileSync(new URL('assets/og.png', root))).digest('hex').slice(0, 8)}` : 'assets/og.png';
+const og = existsSync(new URL('assets/og.jpg', root)) ? `assets/og.jpg?v=${createHash('sha256').update(readFileSync(new URL('assets/og.jpg', root))).digest('hex').slice(0, 8)}` : 'assets/og.jpg';
 const ld = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -52,6 +51,7 @@ const glyphs = [...new Set(showText.replace(/[^\u4e00-\u9fff0-9a-z.,×/]/g, ''))
 const font = `https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;display=swap&amp;text=${encodeURIComponent(glyphs)}`;
 
 const files = readdirSync(new URL('js/', root)).filter((f) => f.endsWith('.js')).sort();
+const THREE = 'vendor/three-r160.module.min.js'; // 檔名帶版本，不用蓋版本號
 const V = sum(...files.map((f) => read(`js/${f}`)), read('css/style.css'));
 const put = (s, name, body) => s.replace(new RegExp(`<!-- ${name}:start -->[\\s\\S]*?<!-- ${name}:end -->`), () => `<!-- ${name}:start -->\n${body}\n<!-- ${name}:end -->`);
 let html = read('index.html');
@@ -59,8 +59,8 @@ html = put(html, 'font', `<link rel="stylesheet" href="${font}">`);
 html = put(html, 'table', table);
 html = put(html, 'faq', FAQ.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('\n'));
 html = put(html, 'ld', `<script type="application/ld+json">${JSON.stringify(ld)}</script>`);
-html = put(html, 'v', `<script type="importmap">${JSON.stringify({ imports: Object.fromEntries(files.filter((f) => f !== 'game.js').map((f) => [`./js/${f}`, `./js/${f}?v=${V}`])) })}</script>\n${files.map((f) => `<link rel="modulepreload" href="js/${f}?v=${V}">`).join('\n')}`);
-html = html.replace(/css\/style\.css(\?v=\w+)?/, `css/style.css?v=${V}`).replace(/src="js\/game\.js(\?v=\w+)?"/, `src="js/game.js?v=${V}"`).replace(/assets\/og\.png(\?v=\w+)?(?=">)/g, og);
+html = put(html, 'v', `<script type="importmap">${JSON.stringify({ imports: { three: `./${THREE}`, ...Object.fromEntries(files.filter((f) => f !== 'game.js').map((f) => [`./js/${f}`, `./js/${f}?v=${V}`])) } })}</script>\n<link rel="modulepreload" href="${THREE}">\n${files.map((f) => `<link rel="modulepreload" href="js/${f}?v=${V}">`).join('\n')}`);
+html = html.replace(/css\/style\.css(\?v=\w+)?/, `css/style.css?v=${V}`).replace(/src="js\/game\.js(\?v=\w+)?"/, `src="js/game.js?v=${V}"`).replace(/assets\/og\.\w+(\?v=\w+)?(?=">)/g, og);
 write('index.html', html);
 
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>

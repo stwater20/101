@@ -1,12 +1,13 @@
 import { Flight, MILESTONES, SEGMENTS, ZONE, countdownText, formatHeight, heightText, ignition, nextNewYear, nextOf, progressOf, reached, scrollSpeed, towersText } from './rules.js';
-import * as D from './draw.js';
+import { C, clamp, lerp, smooth } from './kit.js';
+import { bottomOf, FULL, LIFE, T, TOP, View } from './view.js';
+import { HITBOX } from './models.js';
 import { isMuted, setMuted, sfx, suspend, thrust, unlock } from './audio.js';
 import { copyLink, shareCard } from './share.js';
-import { drawFigures } from './figures.js';
 
-const { C, clamp, lerp, smooth } = D;
 const $ = (id) => document.getElementById(id);
-const stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d', { alpha: false });
+const stage = $('stage'), ov = $('ov'), ctx = ov.getContext('2d');
+const view = (() => { try { return new View($('cv')); } catch (e) { console.warn('3D 畫面開不起來', e); stage.classList.add('no3d'); document.querySelector('.lead').textContent = '這個瀏覽器開不了 3D 畫面，請更新瀏覽器或換一台裝置再玩。'; return null; } })();
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -25,7 +26,7 @@ const rival = (() => { const h = Number(new URLSearchParams(location.hash.slice(
 let cssW = 0, cssH = 0, dpr = 1, unit = 1;
 function resize() {
   cssW = stage.clientWidth; cssH = stage.clientHeight; dpr = Math.min(devicePixelRatio || 1, 2); unit = cssH / 800;
-  cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+  ov.width = Math.round(cssW * dpr); ov.height = Math.round(cssH * dpr); if (cssW && cssH) view?.resize(cssW, cssH, dpr);
 }
 resize();
 
@@ -33,7 +34,7 @@ resize();
 let state = 'title', paused = false, held = false, onScreen = true; // held 只給自動測試用
 let now = 0, count = 0, lift = 0, climbed = 0, shake = 0, freeze = 0, landT = 0, celebrate = 0;
 let f = new Flight(), x = 0, tx = 0, vx = 0, tilt = 0, swing = 0, swingV = 0, rowGap = 0, sinceTea = 0, wasHot = false, wasDry = false, passed = 0;
-let things = [], lines = [], debris = [], bits = [], bursts = [], pops = [], clouds = [], marks = [];
+let things = [], lines = [], debris = [], bits = [], bursts = [], pops = [], marks = [], spin = 0, flash = 0, ids = 0;
 const keys = new Set();
 
 const setState = (s) => { state = s; document.body.dataset.state = s; };
@@ -41,7 +42,6 @@ const setState = (s) => { state = s; document.body.dataset.state = s; };
 function reset() {
   f = new Flight(); x = tx = vx = tilt = swing = swingV = 0; lift = climbed = shake = freeze = landT = 0; rowGap = 150; sinceTea = 0; wasHot = wasDry = false; passed = 0;
   things = []; lines = []; debris = []; bits = []; bursts = []; pops = [];
-  clouds = Array.from({ length: 5 }, (_, i) => ({ x: rnd(1, -1), y: i * 190 - 80, s: rnd(1.1, 0.6), k: rnd(0.55, 0.3) }));
   marks = MILESTONES.slice(1).map((m) => ({ p: m.p, m }));
   if (best > 400) marks.push({ p: progressOf(best), text: '你的紀錄', c: C.pink });
   if (rival) marks.push({ p: progressOf(rival), text: '朋友的紀錄', c: C.jadeHi });
@@ -49,6 +49,7 @@ function reset() {
 }
 
 function start() {
+  if (!view) return;
   unlock(); reset(); count = 2.7; setState('count'); document.activeElement?.blur(); scrollTo(0, 0);
   $('hint').textContent = '數到 0 的瞬間，按下去點火'; sfx.tick();
 }
@@ -57,7 +58,7 @@ function ignite(offset) {
   shake = 16; buzz(60);
   const word = { perfect: '完美點火', good: '點火', late: '慢半拍' }[ig.grade];
   pops.push({ text: word, c: ig.grade === 'perfect' ? C.yolk : C.cream, t: 0, y: 0 });
-  for (let i = 0; i < 46; i++) smoke(rnd(60, -60), D.FULL - 20, rnd(330, -330), rnd(40, -90), rnd(34, 14), rnd(1.5, 0.8));
+  flash = calm ? 0 : 0.42; for (let i = 0; i < 60; i++) billow(1);
   if (ig.grade === 'perfect') sideFire(7);
   $('hint').textContent = matchMedia('(pointer: coarse)').matches ? '手指左右拖，閃開障礙' : '滑鼠或 ← → 閃開障礙';
   setTimeout(() => { if (state === 'fly' && learned) $('hint').textContent = ''; }, 2600);
@@ -73,12 +74,12 @@ function split() {
 }
 const WORDS = { perfect: '完美', good: '不錯', early: '太早', late: '太晚' };
 function onSplit(r) {
-  const y = D.bottomOf(r.left);
+  const y = bottomOf(r.left);
   debris.push({ x, y: tipY() + y, vx: rnd(60, -60), vy: 120, a: tilt, va: rnd(1.6, -1.6), t: 0 });
   sfx.separate(r.grade, r.combo); shake = Math.max(shake, r.grade === 'perfect' ? 11 : 6); buzz(r.grade === 'perfect' ? [20, 30, 20] : 20);
   pops.push({ text: r.combo > 1 ? `完美 ×${r.combo}` : WORDS[r.grade], c: { perfect: C.yolk, good: C.jadeHi, early: C.cream, late: C.pink }[r.grade], t: 0, y: 40 });
   if (r.grade === 'perfect') { sideFire(3 + Math.min(r.combo, 6)); if (!calm) freeze = 0.05; }
-  for (let i = 0; i < 9; i++) smoke(rnd(22, -22), y, rnd(150, -150), rnd(90, 10), rnd(17, 8), rnd(0.8, 0.4));
+  for (let i = 0; i < 12; i++) smoke(rnd(26, -26), y, rnd(230, -230), rnd(120, 10), rnd(26, 14), rnd(1, 0.5), 0.6, 0.55);
   if (!learned) { learned = true; store.set('learned', '1'); $('hint').textContent = '每一節快燒完時都按一次'; setTimeout(() => { if (state === 'fly') $('hint').textContent = ''; }, 2400); }
   wasHot = wasDry = false;
 }
@@ -86,11 +87,13 @@ function onSplit(r) {
 /** 從樓身兩側噴出去的煙火，跟跨年那一套一樣。 */
 function sideFire(n) {
   for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
-    const y = D.TOP + rnd(Math.max(1, f.left) * D.T.seg), c = pick([C.yolk, C.cream, C.pink, C.jadeHi]);
-    for (let j = 0; j < (calm ? 3 : 7); j++) bits.push({ kind: 'spark', x: x + s * 24, y: tipY() + y, vx: s * rnd(620, 260), vy: rnd(120, -260), r: rnd(4, 2), t: 0, life: rnd(0.9, 0.45), c });
+    const y = TOP + rnd(Math.max(1, f.left) * T.seg), c = pick([C.yolk, C.cream, C.pink, C.jadeHi]);
+    for (let j = 0; j < (calm ? 3 : 10); j++) bits.push({ kind: 'spark', x: x + s * 24, y: tipY() + y, vx: s * rnd(760, 300), vy: rnd(120, -280), z: rnd(40, -40), r: rnd(3.4, 1.6), t: 0, life: rnd(1.1, 0.5), c });
   }
 }
-function smoke(dx, dy, svx, svy, r, life) { bits.push({ kind: 'smoke', x: x + dx, y: tipY() + dy, vx: svx, vy: svy, r, t: 0, life, c: pick([C.cream, C.cream, '#FFD9A8', C.pink]) }); }
+function smoke(dx, dy, svx, svy, r, life, heat = 0.8, al = 0.5) { bits.push({ kind: 'smoke', x: x + dx, y: tipY() + dy, z: rnd(26, -44), vx: svx, vy: svy, r, t: 0, life, heat, al, seed: Math.random(), c: pick(['#d9d6d8', '#c8c6d0', '#e6ddd6']) }); }
+/** 發射台往兩邊翻滾的濃煙 */
+function billow(k) { const s = Math.random() < 0.5 ? -1 : 1, low = Math.random(); bits.push({ kind: 'smoke', x: rnd(46, -46), y: tipY() + bottomOf(8) + climbed + 6 + low * 96, z: rnd(110, -70), vx: s * rnd(520, 60) * k, vy: rnd(120, -50) * k, r: rnd(46, 22), grow: 2, t: 0, life: rnd(3, 1.6), heat: rnd(1.5, 0.5), al: 0.72, seed: Math.random(), c: pick(['#d9d6d8', '#c4c2ce', '#e6ddd6']) }); }
 
 /* ---------- 尺寸換算 ---------- */
 const zoom = () => lerp(1, 0.74, smooth(0, 1, lift));
@@ -105,7 +108,7 @@ const WHERE = [
   [42, ['meteor', 'balloon', 'satellite']], [54, ['satellite', 'junk', 'meteor']], [70, ['satellite', 'junk', 'meteor', 'ufo']], [1e9, ['meteor', 'ufo', 'meteor']],
 ];
 function add(kind, ox, good = false) {
-  const o = { kind, x: ox, x0: ox, y: -70, vx: 0, vy: 0, t: rnd(9), good, r: D.HITBOX[kind], sway: 0, dead: 0 };
+  const o = { kind, id: ++ids % 97, x: ox, x0: ox, y: -70, vx: 0, vy: 0, t: rnd(9), good, r: HITBOX[kind], sway: 0, dead: 0 };
   if (kind === 'drone' || kind === 'ufo') o.sway = rnd(75, 35);
   if (kind === 'meteor') { o.vy = rnd(150, 60); o.vx = rnd(30, -30); }
   if (kind === 'balloon' || kind === 'lantern') o.vy = -rnd(45, 15);
@@ -125,13 +128,14 @@ function spawnRow() {
 function update(dt) {
   now += dt;
   if (state === 'title' || state === 'count') {
-    if (Math.random() < dt * (celebrate > 0 ? 5 : 0.75)) bloom(rnd(0.46, -0.46) * viewW(), rnd(430, 110), rnd(95, 45));
+    if (Math.random() < dt * (celebrate > 0 ? 5 : 0.95) && bursts.length < 9) bloom(rnd(0.5, -0.5) * viewW(), rnd(430, 90));
+    if (state === 'title' && Math.random() < dt * 0.16) sideFire(8);
     celebrate = Math.max(0, celebrate - dt);
   }
   if (state === 'count') {
     const before = Math.ceil(count / 0.9); count -= dt; const after = Math.ceil(count / 0.9);
     if (after !== before && after > 0) sfx.tick();
-    if (count < 1) smoke(rnd(40, -40), D.FULL - 12, rnd(160, -160), rnd(0, -30), rnd(15, 7), 0.7);
+    if (count < 1 && Math.random() < dt * 40) billow(0.45);
     if (count < -0.5) ignite(count);
   }
   if (state === 'fly') fly(dt);
@@ -139,18 +143,17 @@ function update(dt) {
     landT += dt; const ds = -46 * dt; climbed += ds; moveWorld(ds, dt); x += (0 - x) * dt * 1.5; tilt = Math.sin(now * 1.4) * 0.09; swingV += (-Math.sin(swing) * 22 - swingV * 0.5) * dt; swing += swingV * dt;
     if (landT > 1.5) finish();
   }
-  if (state === 'result') { tilt = Math.sin(now * 1.4) * 0.09; moveWorld(-46 * dt, dt); swing = Math.sin(now * 1.4 + 1) * 0.4; if (Math.random() < dt * 0.7) bloom(rnd(0.46, -0.46) * viewW(), rnd(0.5, 0.05) * viewH(), rnd(90, 45)); }
-  shake *= Math.exp(-dt * 6);
+  if (state === 'result') { tilt = Math.sin(now * 1.4) * 0.09; moveWorld(-46 * dt, dt); swing = Math.sin(now * 1.4 + 1) * 0.4; if (Math.random() < dt * 0.7) bloom(rnd(0.5, -0.5) * viewW(), rnd(0.5, 0.05) * viewH()); }
+  shake *= Math.exp(-dt * 6); flash *= Math.exp(-dt * 5); spin = lerp(spin, state === 'fly' ? vx * 0.0011 + Math.sin(now * 0.5) * 0.12 : Math.sin(now * 0.25) * 0.1, 1 - Math.exp(-dt * 5));
   for (const b of bits) { b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.kind === 'spark') { b.vx *= Math.exp(-dt * 2.4); b.vy += 330 * dt; } else { b.vx *= Math.exp(-dt * 2); } }
   bits = bits.filter((b) => b.t < b.life).slice(-520);
-  for (const b of bursts) b.t += dt; bursts = bursts.filter((b) => b.t < 1.2);
+  for (const b of bursts) b.t += dt; bursts = bursts.filter((b) => b.t < LIFE);
   for (const p of pops) p.t += dt; pops = pops.filter((p) => p.t < 1.1).slice(-3);
 }
-function bloom(bx, by, r) { bursts.push({ x: bx, y: by, r, t: 0, a: rnd(1), n: pick([12, 16, 20]), c: pick([C.yolk, C.cream, C.pink]), c2: pick([C.cream, C.yolk, C.jadeHi]) }); }
+function bloom(bx, by) { const z = -rnd(1500, 350), k = 1 - z / 1493; bursts.push({ x: bx * k, y: viewH() / 2 + (by - viewH() / 2) * k, z, r: rnd(300, 150), t: 0, a: rnd(6), kind: pick(['peony', 'peony', 'willow', 'ring']), ...pick([{ c: '#ffb52e', c2: '#fff4dc' }, { c: '#ff4a3a', c2: '#ffc65a' }, { c: '#ff6fa8', c2: '#8fffd8' }, { c: '#4ad8ff', c2: '#fff4dc' }, { c: '#7dff9a', c2: '#ffc65a' }]) }); }
 
 function moveWorld(ds, dt) {
   const H = viewH();
-  for (const c of clouds) { c.y += ds * c.k; if (c.y > H + 90) { c.y = -90; c.x = rnd(1, -1); c.s = rnd(1.25, 0.6); } if (c.y < -100) c.y = H + 80; }
   for (const l of lines) l.y += ds; lines = lines.filter((l) => l.y < H + 460 && l.y > -300);
   for (const d of debris) { d.t += dt; d.vy = Math.min(d.vy + 340 * dt, d.t > 0.55 ? 150 : 400); d.x += d.vx * dt; d.y += d.vy * dt + ds * 0.35; d.a += (d.t > 0.55 ? -d.a * 3 : d.va) * dt; } debris = debris.filter((d) => d.y < H + 140);
   for (const b of bits) b.y += ds * (b.kind === 'smoke' ? 0.8 : 0.3);
@@ -162,6 +165,7 @@ function fly(dt) {
   // 第一次玩：快燒完時放慢，讓玩家看懂要按哪裡
   if (!learned && f.hot) { dt *= 0.22; $('hint').textContent = matchMedia('(pointer: coarse)').matches ? '就是現在！點一下，丟掉燒完的那節' : '就是現在！按空白鍵或滑鼠左鍵，丟掉燒完的那節'; }
   lift = Math.min(1, lift + dt / 1.7);
+  if (lift < 0.8 && Math.random() < dt * 60) billow(1);
   const auto = f.step(dt); if (auto) onSplit(auto);
   const F = field(), dir = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
   if (dir) tx = clamp(x + dir * 120, -F, F);
@@ -178,10 +182,12 @@ function fly(dt) {
   while (passed < MILESTONES.length - 1 && f.p >= MILESTONES[passed + 1].p) { passed++; sfx.milestone(); }
 
   if (f.t > 1.3 && f.left + f.speed > 0.6) { rowGap -= ds; if (rowGap <= 0) spawnRow(); }
+  // 穿雲
+  const cloudy = Math.exp(-(((f.p - 8.7) / 1.1) ** 2)) + 0.13 * smooth(9, 13, f.p) * (1 - smooth(27, 32, f.p)); if (!calm && Math.random() < dt * 24 * cloudy) bits.push({ kind: 'smoke', x: rnd(0.62, -0.62) * viewW(), y: -190, z: pick([-420, -260, 90]), vx: 0, vy: 160, r: rnd(150, 80), grow: 0.8, t: 0, life: 2.6, heat: 0, al: 0.34, seed: Math.random(), c: '#e9e4ea' });
   collide();
 
   // 噴煙
-  if (f.burning) { const by = D.bottomOf(f.left); for (let i = 0; i < (calm ? 1 : 2); i++) if (Math.random() < dt * 60) smoke(rnd(10, -10) - tilt * by * 0.5, by + 40 + rnd(26), rnd(34, -34), rnd(160, 70), rnd(12, 5), rnd(0.55, 0.3)); }
+  if (f.burning) { const by = bottomOf(f.left); for (let i = 0; i < (calm ? 1 : 2); i++) if (Math.random() < dt * 30 && f.p < 38) smoke(rnd(12, -12) - tilt * by * 0.5, by + 120 + rnd(60), rnd(50, -50), rnd(220, 90), rnd(20, 11), rnd(1.1, 0.6), 0.9, 0.34 * (1 - smooth(24, 38, f.p))); }
   thrust(f.burning ? 0.6 + f.speed * 0.45 : f.left ? 0.12 : 0);
   if (f.hot && !wasHot) { sfx.hot(); wasHot = true; }
   if (f.left && f.fuel <= 0 && !wasDry) { sfx.dry(); wasDry = true; }
@@ -190,7 +196,7 @@ function fly(dt) {
 }
 
 function collide() {
-  const ty = tipY(), bottom = D.bottomOf(f.left), mid = bottom / 2;
+  const ty = tipY(), bottom = bottomOf(f.left), mid = bottom / 2;
   for (const o of things) {
     if (o.dead) continue;
     const ry = o.y - ty; if (ry < -o.r || ry > bottom + o.r * 0.6) continue;
@@ -206,7 +212,7 @@ function collide() {
 }
 function knock(o) {
   o.dead = 0.01; o.vx = (o.x >= x ? 1 : -1) * 420; o.vy = -260; o.sway = 0;
-  for (let i = 0; i < 12; i++) bits.push({ kind: 'spark', x: o.x, y: o.y, vx: rnd(360, -360), vy: rnd(200, -360), r: rnd(5, 2), t: 0, life: rnd(0.7, 0.35), c: pick([C.yolk, C.cream, C.pink]) });
+  for (let i = 0; i < 24; i++) bits.push({ kind: 'spark', x: o.x, y: o.y, vx: rnd(460, -460), vy: rnd(260, -460), r: rnd(4, 1.6), t: 0, life: rnd(0.7, 0.35), c: pick([C.yolk, C.cream, C.pink]) });
 }
 
 /* ---------- 結果 ---------- */
@@ -224,81 +230,43 @@ function finish() {
 }
 
 /* ---------- 繪圖 ---------- */
-// 標題字型在 30 以下會糊成一團，小字改用系統字體
-function label(text, lx, ly, size, col, align = 'center', w = size * 0.2) {
-  ctx.font = size < 30 ? `800 ${size}px ${SMALL}` : `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.lineWidth = w; ctx.strokeStyle = C.ink; ctx.strokeText(text, lx, ly); ctx.fillStyle = col; ctx.fillText(text, lx, ly);
+// 場景交給 view.js；文字、油表、倒數畫在上面那層 2D 畫布，才會銳利。
+function label(text, lx, ly, size, col, align = 'center', big = size >= 30) {
+  ctx.font = big ? `${size}px ${FONT}` : `800 ${size}px ${SMALL}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const glow = ctx.shadowBlur; ctx.shadowBlur = 0; ctx.lineWidth = size * (big ? 0.15 : 0.24); ctx.strokeStyle = `rgb(7 11 30 / ${big ? 0.8 : 0.6})`; ctx.strokeText(text, lx, ly); ctx.shadowBlur = glow; ctx.fillStyle = col; ctx.fillText(text, lx, ly);
 }
+const sceneNow = () => ({
+  p: f.p, t: now, lift, climbed, x, ty: tipY(), viewH: viewH(), viewW: viewW(), tilt, spin, left: f.left, fuel: f.fuel, speed: f.speed, swing, shield: f.shield, shake, flash, hot: f.hot, flying: state === 'fly', burning: f.burning, calm,
+  jig: state === 'count' && count < 1.8 && !calm ? Math.sin(now * 70) * (1.8 - count) * 1.1 : 0, sparkle: state === 'count' && count < 1, blink: state === 'fly' && f.safe > 0 && !calm && Math.floor(now * 16) % 2 === 1,
+  chute: state === 'land' ? smooth(0, 0.7, landT) : state === 'result' ? 1 : 0, things, debris, bits, bursts, lines,
+});
 function render() {
-  const z = zoom(), k = dpr * unit * z, W = viewW(), H = viewH(), p = f.p, ty = tipY();
-  const sx = calm ? 0 : Math.sin(now * 91) * shake * 0.5, sy = calm ? 0 : Math.cos(now * 77) * shake * 0.5;
-  ctx.setTransform(k, 0, 0, k, cv.width / 2 + sx * k, sy * k);
-  D.sky(ctx, W + 40, H + 20, p, now);
-  D.stars(ctx, W, H, climbed, smooth(34, 46, p));
-
-  // 天體
-  if (p > 76) { const q = smooth(76, 95, p); D.mars(ctx, W * 0.22, lerp(-60, H * 0.24, q), 16 + 190 * q * q); }
-  if (p > 60) { const q = smooth(60, 75, p), after = Math.max(0, p - 75); D.moon(ctx, -Math.min(W * 0.26, 190), lerp(70, H * 0.24, q) + after * 120, 12 + 150 * q ** 2.4 + after * 12); }
-  if (p > 32 && p < 74) { const q = smooth(50, 72, p), r = Math.max(6, lerp(1500, 0, q ** 0.45)); D.earth(ctx, lerp(0, W * 0.2, q), lerp(H + r - 40 - 80 * smooth(32, 46, p), H * 0.86, q), r, now); }
-
-  for (const b of bursts) D.burst(ctx, b, b.t / 1.2);
-
-  // 地面
-  const gy = ty + D.FULL + climbed;
-  if (gy - climbed * 0.55 < H + 200) D.hills(ctx, W, gy - climbed * 0.55);
-  for (const l of lines) if (l.m?.key === 'yushan') D.mountain(ctx, -W * 0.3, l.y, 1, false); else if (l.m?.key === 'everest') D.mountain(ctx, W * 0.3, l.y, 1.25, true);
-  const ca = Math.min(smooth(3, 8, p), 1 - smooth(30, 37, p));
-  if (ca > 0) { ctx.globalAlpha = ca; for (const c of clouds) D.cloud(ctx, c.x * W * 0.52, c.y, c.s * 1.25, C.cream, p < 17 ? C.pink : '#8CCBC0'); ctx.globalAlpha = 1; }
-  if (gy - climbed * 0.25 < H + 130) D.city(ctx, W, gy - climbed * 0.25, now);
-  for (const l of lines) if (l.m?.key === 'iss') D.station(ctx, W * 0.24, l.y + 90, 1.05, now);
-
-  // 高度線
+  if (!cssW || !cssH) return;
+  view?.render(sceneNow());
+  const k = dpr * unit * zoom(), W = viewW(), H = viewH(), ty = tipY();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ov.width, ov.height); ctx.setTransform(k, 0, 0, k, ov.width / 2, 0);
   for (const l of lines) {
-    const col = l.c ?? C.yolk, s = Math.min(23, W / 21), text = l.text ? `${l.text} ${heightText(l.p ? (l.text === '你的紀錄' ? best : rival) : 0)}` : `${l.m.name} ${heightText(l.m.h)}`;
-    ctx.setLineDash([16, 11]); ctx.lineWidth = 4; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(-W / 2, l.y); ctx.lineTo(W / 2, l.y); ctx.stroke(); ctx.setLineDash([]);
-    label(text, l.text ? W / 2 - 14 : -W / 2 + 14, l.y - 21, l.text ? s * 0.85 : s, col, l.text ? 'right' : 'left');
+    const col = l.c ?? C.yolk, s = Math.min(25, W / 20), mine = !!l.text, text = mine ? `${l.text} ${heightText(l.text === '你的紀錄' ? best : rival)}` : `${l.m.name} ${heightText(l.m.h)}`;
+    if (l.y > -40 && l.y < H + 40) label(text, mine ? W / 2 - 16 : -W / 2 + 16, l.y - 20, mine ? s * 0.86 : s, col, mine ? 'right' : 'left', false);
   }
-
-  const front = state === 'count' || state === 'title' || lift < 0.5;
   if (state === 'count') countdown(ty);
-  if (gy < H + 220) { D.base(ctx, gy); D.crowd(ctx, W, gy + 14, 900, now); }
-  if (!front) drawBits('smoke');
-  for (const d of debris) { ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.a); if (d.t > 0.5) D.parachute(ctx, 0, 0.75 * smooth(0.5, 0.8, d.t)); ctx.translate(0, -D.TOP); ctx.beginPath(); ctx.rect(-40, D.TOP - 6, 80, 46); ctx.clip(); D.tower(ctx, { left: 1, burn: 0, t: 0 }); ctx.restore(); }
-
-  // 101 本人
-  const bottom = D.bottomOf(f.left), mid = bottom / 2, flying = state === 'fly';
-  const jig = state === 'count' && count < 1.8 && !calm ? Math.sin(now * 70) * (1.8 - count) * 1.1 : 0;
-  ctx.save(); ctx.translate(x + jig, ty + mid); ctx.rotate(tilt); ctx.translate(0, -mid);
-  if (state === 'land' || state === 'result') D.parachute(ctx, 6, 1.5 * smooth(0, 0.7, state === 'land' ? landT : 1));
-  if (flying && f.burning) D.flame(ctx, bottom - 2, f.speed, now);
-  if (flying && f.shield > 0) { ctx.strokeStyle = C.yolk; ctx.lineWidth = 5; ctx.beginPath(); for (let i = 0; i < 9; i++) { const a = -Math.PI * (0.1 + (0.8 * i) / 8); ctx.moveTo(Math.cos(a) * 58, 62 + Math.sin(a) * 78); ctx.lineTo(Math.cos(a) * (76 + 7 * Math.sin(now * 30 + i)), 62 + Math.sin(a) * 98); } ctx.stroke(); }
-  if (!(flying && f.safe > 0 && Math.floor(now * 16) % 2 && !calm)) D.tower(ctx, { left: f.left, burn: flying ? f.fuel : null, hot: f.hot, t: now, swing });
-  ctx.restore();
-
-  for (const o of things) { if (o.taken) continue; ctx.save(); ctx.translate(o.x, o.y); if (o.dead) { ctx.rotate(o.dead * 9); ctx.scale(1 - o.dead, 1 - o.dead); } (o.good ? D.PICKUPS : D.ACTORS)[o.kind](ctx, o.t); ctx.restore(); }
-  if (front) drawBits('smoke'); drawBits('spark');
-  if (flying && f.left) gauge(ty, W);
-  for (const q of pops) { const s = Math.min(1, q.t * 9), y = ty + q.y - 62 - q.t * 46; ctx.globalAlpha = 1 - smooth(0.75, 1.1, q.t); ctx.save(); ctx.translate(clamp(x, -W / 2 + 110, W / 2 - 110), y); ctx.scale(s * (1.25 - 0.25 * Math.min(1, q.t * 5)), s); label(q.text, 0, 0, 40, q.c); ctx.restore(); ctx.globalAlpha = 1; }
-}
-function drawBits(kind) {
-  for (const b of bits) {
-    if (b.kind !== kind) continue; const q = b.t / b.life; ctx.fillStyle = b.c;
-    if (kind === 'smoke') { ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (q < 0.3 ? 0.6 + q * 1.6 : 1.08 * (1 - (q - 0.3) / 0.75)), 0, 6.29); ctx.fill(); } else { ctx.strokeStyle = b.c; ctx.lineWidth = b.r * (1 - q) + 0.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.05, b.y - b.vy * 0.05); ctx.stroke(); }
-  }
+  if (state === 'fly' && f.left) gauge(ty, W);
+  for (const q of pops) { const s = Math.min(1, q.t * 9), y = Math.max(ty + q.y - 62, 178 / (unit * zoom())) - q.t * 46; ctx.globalAlpha = 1 - smooth(0.75, 1.1, q.t); ctx.save(); ctx.translate(clamp(x, -W / 2 + 110, W / 2 - 110), y); ctx.scale(s * (1.25 - 0.25 * Math.min(1, q.t * 5)), s); ctx.shadowColor = q.c; ctx.shadowBlur = 22 * dpr; label(q.text, 0, 0, 44, q.c); ctx.restore(); ctx.globalAlpha = 1; }
 }
 function countdown(ty) {
-  const n = Math.max(0, Math.ceil(count / 0.9)), q = 1 - (((count / 0.9) % 1) + 1) % 1, cy = ty + 236;
-  ctx.save(); ctx.translate(0, cy); const s = calm ? 1 : 1.12 - 0.12 * smooth(0, 0.3, q); ctx.scale(s, s); label(String(n), 0, 0, 400, n ? C.cream : C.yolk, 'center', 20); ctx.restore();
-  ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(0, cy, 74, 0, 6.29); ctx.stroke();
-  ctx.lineWidth = 9; ctx.strokeStyle = C.yolk; ctx.beginPath(); ctx.arc(0, cy, 74 + Math.max(0, count) * 78, 0, 6.29); ctx.stroke();
+  const n = Math.max(0, Math.ceil(count / 0.9)), q = 1 - (((count / 0.9) % 1) + 1) % 1, cy = ty + 190, near = Math.abs(count) < 0.14;
+  const g = ctx.createRadialGradient(0, cy, 0, 0, cy, 190); g.addColorStop(0, 'rgb(7 11 30 / .62)'); g.addColorStop(0.5, 'rgb(7 11 30 / .5)'); g.addColorStop(1, 'rgb(7 11 30 / 0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, cy, 190, 0, 6.29); ctx.fill();
+  ctx.save(); ctx.translate(0, cy); const s = calm ? 1 : 1.16 - 0.16 * smooth(0, 0.3, q); ctx.scale(s, s); ctx.shadowColor = n ? 'rgb(255 244 220 / .7)' : C.yolk; ctx.shadowBlur = 34 * dpr; label(String(n), 0, 0, 150, n ? C.cream : C.yolk); ctx.restore();
+  ctx.lineWidth = 5; ctx.strokeStyle = near ? '#fff' : 'rgb(255 244 220 / .8)'; ctx.beginPath(); ctx.arc(0, cy, 104, 0, 6.29); ctx.stroke();
+  ctx.save(); ctx.shadowColor = C.yolk; ctx.shadowBlur = 18 * dpr; ctx.lineWidth = near ? 9 : 6; ctx.strokeStyle = C.yolk; ctx.beginPath(); ctx.arc(0, cy, 104 + Math.max(0, count) * 88, 0, 6.29); ctx.stroke(); ctx.restore();
 }
 function gauge(ty, W) {
-  const s = x > W / 2 - 92 ? -1 : 1, gx = x + s * 50, y = ty + 66, h = 118, hot = f.hot, dry = f.fuel <= 0, beat = hot && !calm ? 1 + Math.sin(now * 34) * 0.12 : 1;
+  const s = x > W / 2 - 96 ? -1 : 1, gx = x + s * 58, y = ty + 60, h = 130, hot = f.hot, dry = f.fuel <= 0, beat = hot && !calm ? 1 + Math.sin(now * 34) * 0.12 : 1, ny = h * (1 - f.fuel);
   ctx.save(); ctx.translate(gx, y + h / 2); ctx.scale(beat, beat); ctx.translate(0, -h / 2);
-  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.roundRect(-11, -4, 22, h + 8, 7); ctx.fill();
-  ctx.fillStyle = C.cream; ctx.fillRect(-7, 0, 14, h); ctx.fillStyle = C.yolk; ctx.fillRect(-7, h * (1 - ZONE.good), 14, h * ZONE.good); ctx.fillStyle = C.red; ctx.fillRect(-7, h * (1 - ZONE.perfect), 14, h * ZONE.perfect);
-  ctx.fillStyle = dry ? C.ink : hot ? '#fff' : C.jade; ctx.fillRect(-4, h * (1 - f.fuel), 8, h * f.fuel);
-  ctx.beginPath(); const ny = h * (1 - f.fuel); ctx.moveTo(s * 9, ny); ctx.lineTo(s * 22, ny - 8); ctx.lineTo(s * 22, ny + 8); ctx.closePath(); ctx.fillStyle = hot || dry ? C.red : C.cream; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.fillStyle = 'rgb(7 11 30 / .72)'; ctx.beginPath(); ctx.roundRect(-9, -5, 18, h + 10, 9); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgb(255 244 220 / .45)'; ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(-5, 0, 10, h, 5); ctx.save(); ctx.clip(); ctx.fillStyle = '#26305c'; ctx.fillRect(-5, 0, 10, h); ctx.fillStyle = C.yolk; ctx.fillRect(-5, h * (1 - ZONE.good), 10, h * ZONE.good); ctx.fillStyle = C.red; ctx.fillRect(-5, h * (1 - ZONE.perfect), 10, h * ZONE.perfect);
+  ctx.fillStyle = dry ? C.ink : hot ? '#fff' : C.jadeHi; ctx.fillRect(-5, ny, 10, Math.max(0, h * (1 - ZONE.good) - ny)); ctx.globalAlpha = 0.55; ctx.fillRect(-2, ny, 4, h); ctx.restore();
+  ctx.beginPath(); ctx.moveTo(s * 10, ny); ctx.lineTo(s * 24, ny - 9); ctx.lineTo(s * 24, ny + 9); ctx.closePath(); ctx.fillStyle = hot || dry ? C.red : C.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgb(7 11 30 / .8)'; ctx.stroke();
   ctx.restore();
 }
 
@@ -318,12 +286,13 @@ function paintHud() {
 let prev = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
-  let dt = Math.min(0.04, (ts - prev) / 1000 || 0); prev = ts;
+  const raw = ts - prev; let dt = Math.min(0.04, raw / 1000 || 0); prev = ts;
   if (!onScreen || paused || held || document.hidden) return;
+  view?.pace(raw);
   if (freeze > 0) { freeze -= dt; dt *= 0.08; }
   update(dt); render(); paintHud();
 }
-reset(); requestAnimationFrame(frame);
+reset(); view?.warm(); requestAnimationFrame(frame);
 new ResizeObserver(() => { resize(); render(); }).observe(stage); // 改尺寸會清空畫布，馬上補畫
 new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; }).observe(stage);
 
@@ -368,7 +337,7 @@ const paintSound = () => { $('sound').setAttribute('aria-pressed', String(!isMut
 $('sound').addEventListener('click', () => { unlock(); setMuted(!isMuted()); paintSound(); }); paintSound();
 
 const say = (t) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => $('toast').classList.remove('on'), 2200); };
-$('share').addEventListener('click', async () => { $('share').disabled = true; try { const r = await shareCard(f); if (r) say(r); } catch { say('分享沒有成功，請改用複製連結'); } finally { $('share').disabled = false; } });
+$('share').addEventListener('click', async () => { $('share').disabled = true; try { const r = await shareCard(f, view); if (r) say(r); } catch { say('分享沒有成功，請改用複製連結'); } finally { $('share').disabled = false; } });
 $('copy').addEventListener('click', async () => say((await copyLink(f)) ? '已複製，貼給朋友' : '瀏覽器不讓我複製，請手動複製網址'));
 
 /* ---------- 跨年倒數 ---------- */
@@ -380,7 +349,6 @@ function clock() {
 }
 clock(); setInterval(clock, 500);
 if (rival) { $('dare').textContent = `朋友的 101 飛到 ${heightText(rival)}，換你。`; $('dare').hidden = false; }
-drawFigures();
 
 // 給自動測試用的把手，只在本機開
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__game = { get f() { return f; }, get state() { return state; }, get things() { return things; }, get x() { return x; }, set tx(v) { tx = v; }, start, press, split, jump(p) { f.p = p; lift = 1; climbed = 9000; marks = marks.filter((m) => m.p > p); while (passed < MILESTONES.length - 1 && p >= MILESTONES[passed + 1].p) passed++; }, tipY, field, tick(dt) { update(dt); render(); paintHud(); }, hold(v) { held = v; } };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__game = { get f() { return f; }, get state() { return state; }, get things() { return things; }, get x() { return x; }, set tx(v) { tx = v; }, start, press, split, jump(p) { f.p = p; lift = 1; climbed = p * 330; marks = marks.filter((m) => m.p > p); while (passed < MILESTONES.length - 1 && p >= MILESTONES[passed + 1].p) passed++; }, tipY, field, tick(dt) { update(dt); render(); paintHud(); }, hold(v) { held = v; }, view, set(o) { ({ x = x, tx = tx, tilt = tilt, lift = lift, climbed = climbed } = o); }, scene: sceneNow, add };
