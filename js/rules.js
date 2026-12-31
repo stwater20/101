@@ -9,7 +9,7 @@ export const MILESTONES = [
   { p: 5, h: 508, key: 'tower', name: '原本的塔尖', note: '離地面的距離，剛好可以再放一棟 101。' },
   { p: 12, h: 3952, key: 'yushan', name: '玉山', note: '跟玉山主峰一樣高，山頂的人正在等日出。' },
   { p: 19, h: 8849, key: 'everest', name: '聖母峰', note: '地面上已經沒有東西比你高了。' },
-  { p: 27, h: 20000, key: 'ozone', name: '臭氧層', note: '雲都在腳下，先看到新年第一道曙光。' },
+  { p: 27, h: 20000, key: 'ozone', name: '平流層', note: '雲都在腳下，先看到新年第一道曙光。' },
   { p: 35, h: 50000, key: 'strato', name: '平流層頂', note: '天空開始變黑，阻尼器還是很穩。' },
   { p: 43, h: 100000, key: 'karman', name: '卡門線', note: '過了這條線就算太空，101 正式成為太空船。' },
   { p: 52, h: 400000, key: 'iss', name: '國際太空站', note: '太空人從窗戶看到一棟大樓經過。' },

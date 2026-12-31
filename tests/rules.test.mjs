@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Flight, MILESTONES, SEGMENTS, ZONE, altitude, countdownText, formatHeight, heightText, ignition, nextNewYear, nextOf, progressOf, reached, towersText } from '../js/rules.js';
 
 const fly = (aim, extra = () => {}) => { const f = new Flight(1); while (!f.done) { f.step(1 / 60); if (f.left && f.fuel <= aim) f.separate(); extra(f); assert.ok(f.t < 200, '一局要會結束'); } return f; };
@@ -41,4 +42,8 @@ test('跨年倒數用台北時間', () => {
   const t = Date.UTC(2026, 11, 31, 15, 59, 50); // 台北 23:59:50
   assert.deepEqual(nextNewYear(t), { year: 2027, ms: 10000 }); assert.equal(nextNewYear(t + 10000).year, 2028);
   assert.equal(countdownText(10000), '00:00:10'); assert.equal(countdownText(86400000 * 2 + 3661000), '2 天 01:01:01');
+});
+test('大字用的字型 Dela Gothic One 沒有這些字，用了會混進系統字體', () => {
+  const none = /[丟啟垃圾奶氧值]/, game = readFileSync(new URL('../js/game.js', import.meta.url), 'utf8'), shown = [...MILESTONES.map((m) => m.name), ...[...game.matchAll(/pops\.push\(\{ text: ([^,]+),/g)].map((m) => m[1])];
+  assert.ok(shown.length > MILESTONES.length + 3); for (const s of shown) assert.doesNotMatch(s, none);
 });

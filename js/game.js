@@ -221,7 +221,7 @@ function collide() {
     if (gap > o.r * (o.good ? 1 : ry < 100 ? 0.84 : 0.62)) continue; // 樓身很長，下半部判定放寬
     if (o.good) {
       o.dead = 0.01; o.taken = true;
-      if (o.kind === 'tea') { f.tea(); sfx.tea(); pops.push({ text: '珍奶加油', c: C.jadeHi, t: 0, y: 60 }); } else { f.rocket(); sfx.rocket(); shake = 9; sideFire(4); pops.push({ text: '沖天炮', c: C.yolk, t: 0, y: 60 }); }
+      if (o.kind === 'tea') { f.tea(); sfx.tea(); pops.push({ text: '珍珠加油', c: C.jadeHi, t: 0, y: 60 }); } else { f.rocket(); sfx.rocket(); shake = 9; sideFire(4); pops.push({ text: '沖天炮', c: C.yolk, t: 0, y: 60 }); }
     } else if (f.shield > 0) { knock(o); sfx.firework(); } else if (f.hit()) {
       knock(o); sfx.hit(); shake = 20; if (!calm) freeze = 0.07; buzz(90); pops.push({ text: '撞到了', c: C.pink, t: 0, y: 60 });
     }
