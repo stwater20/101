@@ -134,7 +134,7 @@ function peak(seed, H, R, snow) {
 }
 
 /* ---------- 天體 ---------- */
-const loader = new THREE.TextureLoader();
+const manager = new THREE.LoadingManager(), loader = new THREE.TextureLoader(manager);
 const tex = (n, srgb = true) => { const t = loader.load(new URL(`../assets/tex/${n}.webp`, import.meta.url).href); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
 const LL = `vec2 ll(vec3 n){ return vec2(atan(-n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.1415927+.5); } vec2 safe(vec2 u){ float b=fract(u.x+.5)-.5; if(fwidth(u.x)>fwidth(b)+1e-5) u.x=b; return u; }`;
 const local = (lon, lat) => new V3(Math.cos(lat * D2R) * Math.cos(lon * D2R), Math.sin(lat * D2R), -Math.cos(lat * D2R) * Math.sin(lon * D2R));
@@ -170,7 +170,7 @@ export class World {
     this.city = taipei(); this.sea = cloudSea(); this.yushan = peak(1.3, 2300, 3300, 0.86); this.everest = peak(4.1, 3400, 3900, 0.5);
     this.earth = earthMesh(); this.earth.renderOrder = 2; this.earth.frustumCulled = false; this.moon = rocky('moon', 0.5, '#000000'); this.mars = rocky('mars', 0.55, '#ff9a5a'); this.moon.renderOrder = this.mars.renderOrder = 1;
     s.add(this.sky, this.stars, this.city, this.sea, this.yushan, this.everest, this.earth, this.moon, this.mars, new THREE.HemisphereLight('#8fa4d8', '#40302a', 0.8)); this.base = makeBase(); s.add(this.base, plaza());
-    this.mood = {}; this._fog = new THREE.Color(); this._b = [new THREE.Matrix4(), new THREE.Matrix4()];
+    this.ready = false; manager.onLoad = () => { this.ready = true; }; this.mood = {}; this._fog = new THREE.Color(); this._b = [new THREE.Matrix4(), new THREE.Matrix4()];
   }
   /** cam：{ aspect, dist, fov, eyeY, panX }，起飛前跟前景鏡頭完全重合，城市和 101 才會對齊。 */
   update({ p, lift, climbed, t, px }, fg) {

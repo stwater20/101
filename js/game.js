@@ -290,8 +290,10 @@ function frame(ts) {
   if (!onScreen || paused || held || document.hidden) return;
   view?.pace(raw);
   if (freeze > 0) { freeze -= dt; dt *= 0.08; }
+  if (!primed && (state === 'title' || state === 'count') && ts - primeAt > 60) { primeAt = ts; primed = view ? view.prime() : true; }
   update(dt); render(); paintHud();
 }
+let primed = false, primeAt = 0;
 reset(); view?.warm(); requestAnimationFrame(frame);
 new ResizeObserver(() => { resize(); render(); }).observe(stage); // 改尺寸會清空畫布，馬上補畫
 new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; }).observe(stage);

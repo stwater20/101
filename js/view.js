@@ -5,7 +5,7 @@ import { bottomOf, FULL, glassLight, T, TOP, Tower } from './tower3d.js';
 import { World, stationModel } from './world3d.js';
 import { Post } from './post.js';
 import { firework, Halos, LIFE, makeFlame, makeShield, Puffs, Streaks } from './fx3d.js';
-import { GOOD, makeChute, Pool } from './models.js';
+import { GOOD, KINDS, makeChute, Pool } from './models.js';
 
 const FOV = 30, TAN = Math.tan((FOV / 2) * Math.PI / 180), cols = new Map();
 const col = (hex) => { let c = cols.get(hex); if (!c) cols.set(hex, (c = new THREE.Color(hex))); return c; };
@@ -43,7 +43,15 @@ export class View {
     const on = []; for (const s of [this.scene, this.world.scene]) s.traverse((o) => { if (!o.visible) { on.push(o); o.visible = true; } });
     const t = this.shedAt(0); t.visible = true; this.r.compile(this.scene, this.cam); this.r.compile(this.world.scene, this.world.cam); for (const o of on) o.visible = false; t.visible = false;
   }
-  resize(w, h, dpr) { this.w = w; this.h = h; this.dpr = dpr; const k = dpr * this.scale; this.r.setPixelRatio(1); this.r.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)), false); this.post.size(this.r.domElement.width, this.r.domElement.height, 4); }
+  /** 先把各個高度都畫過一次（馬上會被正常畫面蓋掉），貼圖和 shader 才不會等到飛到那裡才載入。每次呼叫畫一站，全部畫完回傳 true。 */
+  prime() {
+    if (!this.world.ready) return false; const p = [2, 10, 16, 24, 31, 40, 52, 64, 75, 92][this.primed ?? 0]; if (p === undefined) return true;
+    this.shedAt(this.primed ?? 0); this.primed = (this.primed ?? 0) + 1; const line = { y: 300, m: { key: 'iss' } };
+    this.render({ ...REST, p, lift: 1, climbed: 250 + p * 330, viewH: 1081, viewW: (1081 * this.w) / this.h, ty: 475, flying: true, burning: true, speed: 1, shield: 1, chute: 0.5, t: 0.26, lines: [line, line], things: KINDS.map((kind, i) => ({ kind, id: i, x: i * 30 - 130, y: 300, t: 0.26, vx: 0, dead: 0 })), debris: this.shed.map((_, i) => ({ x: i * 20, y: 500, a: 0, t: 1 })), bits: [{ kind: 'smoke', x: 0, y: 400, r: 20, t: 0.2, life: 1, c: '#d9d6d8' }] });
+    for (const m of this.pool.live.values()) m.visible = false; return false;
+  }
+  /** 3D 畫布最多約 500 萬像素，超大螢幕才有餘裕。文字在另一層，不受影響。 */
+  resize(w, h, dpr) { this.w = w; this.h = h; this.dpr = dpr; const k = Math.min(dpr, Math.sqrt(5e6 / Math.max(1, w * h))) * this.scale; this.r.setPixelRatio(1); this.r.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)), false); this.post.size(this.r.domElement.width, this.r.domElement.height, 4); }
   /** 太慢就降解析度。降了卻沒變快，代表是省電模式之類的在限速，就還原並且不再嘗試。 */
   pace(ms) {
     if (ms > 200 || this.fixed) return; this.avg = this.avg ? this.avg * 0.96 + ms * 0.04 : ms; if (++this.seen < 90) return;
