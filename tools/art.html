@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- 產生 og.png 和圖示的畫板。用法見 README：?k=og 或 ?k=icon&s=512 -->
+<html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="robots" content="noindex"><title>art</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=block&text=%E7%99%BC%E5%B0%84101">
+<style>*{margin:0}body{overflow:hidden;background:#B4222F}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import * as D from '../js/draw.js';
+const q = new URLSearchParams(location.search), k = q.get('k') ?? 'og', S = Number(q.get('s') ?? 512), cv = document.getElementById('c'), c = cv.getContext('2d'), { C } = D;
+const got = await document.fonts.load('100px "Dela Gothic One"', '發射101').catch((e) => String(e));
+document.body.dataset.font = Array.isArray(got) ? String(got.length) : got; // 0 代表字型沒載到，圖不能用
+const txt = (s, x, y, size, col) => { c.font = `${size}px "Dela Gothic One"`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = size * 0.13; c.strokeStyle = C.ink; c.strokeText(s, x + size * 0.02, y + size * 0.03); c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); };
+if (k === 'og') {
+  cv.width = 1200; cv.height = 630; c.translate(600, 0);
+  c.save(); c.scale(1, 1); D.sky(c, 1200, 630, 3, 0); c.restore();
+  for (const b of [{ x: -510, y: 110, r: 95, n: 16, a: 0, c: C.yolk, c2: C.cream }, { x: 520, y: 150, r: 110, n: 20, a: 0.2, c: C.cream, c2: C.yolk }, { x: -500, y: 400, r: 70, n: 14, a: 0.1, c: C.pink, c2: C.cream }, { x: 505, y: 395, r: 60, n: 12, a: 0.1, c: C.pink, c2: C.yolk }]) D.burst(c, b, 0.42);
+  D.hills(c, 1200, 600); D.city(c, 1200, 600, 0); D.crowd(c, 1200, 608, 40, 0);
+  c.save(); c.translate(-18, 24); c.rotate(0.05); c.scale(1.08, 1.08); D.flame(c, D.bottomOf(8) - 2, 2.4, 0.4); D.tower(c, { t: 1, swing: 0.4 }); c.restore();
+  for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 10 + (i * 7) % 24; c.beginPath(); c.arc(-46 + Math.cos(a) * (i * 4.4), 596 + Math.sin(a) * 16, r, 0, 7); c.fillStyle = [C.cream, C.pink, '#FFD9A8'][i % 3]; c.fill(); }
+  txt('發', -255, 165, 232, C.yolk); txt('射', -255, 408, 232, C.yolk); txt('101', 268, 288, 214, C.cream);
+} else {
+  cv.width = cv.height = S; c.scale(S / 512, S / 512); c.translate(256, 0);
+  D.sky(c, 512, 512, 4, 0); c.save(); c.translate(22, 66); c.rotate(0.12); c.scale(1.75, 1.75); D.flame(c, D.bottomOf(3) - 2, 1.2, 0.4); D.tower(c, { left: 3, t: 1, swing: 0.3 }); c.restore();
+}
+document.title = 'ready';
+</script></html>

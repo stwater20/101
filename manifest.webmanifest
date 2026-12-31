@@ -1,0 +1,14 @@
+{
+  "name": "發射 101",
+  "short_name": "發射 101",
+  "description": "把台北 101 當沖天炮發射，看它能飛多高。",
+  "lang": "zh-Hant-TW",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#B4222F",
+  "theme_color": "#B4222F",
+  "icons": [
+    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
