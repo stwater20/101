@@ -129,8 +129,8 @@ function peak(seed, H, R, snow) {
   g.computeVertexNormals(); const N = g.attributes.normal; let top = 0; for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
   for (let i = 0; i < p.count; i++) { const y = p.getY(i) / top, s = smooth(snow, snow + 0.16, y + N.getY(i) * 0.34 + hash(i) * 0.05 - 0.2) , c = [0.075, 0.085, 0.12].map((v, j) => lerp(v * (0.8 + hash(i) * 0.4), [0.86, 0.9, 1][j], s)); C.set(c, i * 3); }
   g.setAttribute('col', new THREE.BufferAttribute(C, 3)); g.translate(0, -top, 0);
-  return new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: haze, vertexShader: 'attribute vec3 col; varying vec3 vC; varying vec3 vN; varying float vDist; varying vec3 vP; void main(){ vC=col; vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 v=modelViewMatrix*vec4(position,1.); vDist=length(v.xyz); gl_Position=projectionMatrix*v; }',
-    fragmentShader: `varying vec3 vC; varying vec3 vN; varying float vDist; varying vec3 vP; uniform vec3 uSun,uSunCol,uAmb; uniform vec3 uFar; ${NOISE} void main(){ vec3 n=normalize(vN+(vn3(vP*.03)-.5)*.5); float l=max(dot(n,normalize(uSun+vec3(.5,.35,.55))),0.); vec3 c=vC*(uAmb*1.5+uSunCol*l*1.35)*(.8+.4*vn3(vP*.011)); gl_FragColor=vec4(mix(uFar,c,exp(-vDist*.00004)),1.); }` }));
+  return new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, uniforms: { ...haze, uShow: { value: 1 } }, vertexShader: 'attribute vec3 col; varying vec3 vC; varying vec3 vN; varying float vDist; varying vec3 vP; void main(){ vC=col; vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 v=modelViewMatrix*vec4(position,1.); vDist=length(v.xyz); gl_Position=projectionMatrix*v; }',
+    fragmentShader: `varying vec3 vC; varying vec3 vN; varying float vDist; varying vec3 vP; uniform vec3 uSun,uSunCol,uAmb; uniform vec3 uFar; uniform float uShow; ${NOISE} void main(){ vec3 n=normalize(vN+(vn3(vP*.03)-.5)*.5); float l=max(dot(n,normalize(uSun+vec3(.5,.35,.55))),0.); vec3 c=vC*(uAmb*1.5+uSunCol*l*1.35)*(.8+.4*vn3(vP*.011)); gl_FragColor=vec4(mix(uFar,c,exp(-vDist*.00004)),uShow); }` }));
 }
 
 /* ---------- 天體 ---------- */
@@ -186,7 +186,8 @@ export class World {
     // 雲海：從上方接近，穿過去，再留在腳下
     const rel = (9.4 - Math.min(p, 13)) * 330 - Math.max(0, p - 13) * 95 - Math.max(0, p - 20) * 120, U = this.sea.material.uniforms; this.sea.visible = p > 4.5 && p < 35; this.sea.position.set(c.position.x, alt + rel, c.position.z); U.uA.value = smooth(5, 8.5, p) * (1 - smooth(29, 34.5, p)); U.uShift.value.set(t * 14, -t * 26 - climbed * 0.12); U.uCity.value = 1 - smooth(9.5, 15, p);
     U.uLit.value.copy(key).multiplyScalar(0.3 + keyI * 0.3).lerp(hor, 0.25); U.uShade.value.copy(amb).lerp(mid, 0.5).multiplyScalar(0.62);
-    for (const [mesh, at, x, z, sc] of [[this.yushan, 12, -1150, -4300, 0.8], [this.everest, 19, 1500, -5600, 1]]) { mesh.visible = p > at - 4 && p < at + 9; mesh.scale.setScalar(sc); mesh.position.set(c.position.x + x * (0.55 + wide * 0.75), alt + (at - p) * 210 + 40, c.position.z + z); }
+    for (const [mesh, at, x, z, sc] of [[this.yushan, 12, -1150, -4300, 0.8], [this.everest, 19, 1500, -5600, 1]]) { const show = smooth(Math.max(at - 4, 9.6), Math.max(at - 4, 9.6) + 1.2, p); mesh.material.uniforms.uShow.value = show; mesh.visible = show > 0 && p < at + 9; // 還在雲層底下時不畫，不然會看到山的底座
+      mesh.scale.setScalar(sc); mesh.position.set(c.position.x + x * (0.55 + wide * 0.75), alt + (at - p) * 210 + 40, c.position.z + z); }
 
     // 地球：用真實比例算地平線的俯角
     const h = Math.max(20, altitude(p) / 1000), R = 6371, ang = Math.asin(R / (R + h)), eA = smooth(26.5, 33, p); this.earth.visible = eA > 0 && p < 82;

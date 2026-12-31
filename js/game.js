@@ -32,7 +32,7 @@ resize();
 
 /* ---------- 狀態 ---------- */
 let state = 'title', paused = false, held = false, onScreen = true; // held 只給自動測試用
-let now = 0, count = 0, lift = 0, climbed = 0, shake = 0, freeze = 0, landT = 0, celebrate = 0;
+let now = 0, count = 0, lift = 0, climbed = 0, shake = 0, freeze = 0, landT = 0, celebrate = 0, nextBloom = 0.2, bloomSide = 1, keyT = 0, keyDir = 0;
 let f = new Flight(), x = 0, tx = 0, vx = 0, tilt = 0, swing = 0, swingV = 0, rowGap = 0, sinceTea = 0, wasHot = false, wasDry = false, passed = 0;
 let things = [], lines = [], debris = [], bits = [], bursts = [], pops = [], marks = [], spin = 0, flash = 0, ids = 0;
 const keys = new Set();
@@ -100,35 +100,52 @@ const zoom = () => lerp(1, 0.74, smooth(0, 1, lift));
 const viewH = () => 800 / zoom();
 const viewW = () => cssW / (unit * zoom());
 const tipY = () => lerp(lerp(112, viewH() * 0.44, smooth(0, 1, lift)), 168, state === 'result' ? 1 : state === 'land' ? smooth(0, 1.4, landT) : 0); // 降落時移到上方，讓出成績卡的位置
-const field = () => Math.min(viewW() / 2 - 32, 250);
+const touch = matchMedia('(pointer: coarse)');
+/** 左右能飛多遠：跟著畫面寬度走，超寬螢幕封頂。橫拿手機時兩側多留一點，才不會飛到「分節」按鈕底下。 */
+const field = () => { const half = viewW() / 2; return clamp(half - Math.max(32, half * 0.1, touch.matches && cssW > cssH ? 128 / (unit * zoom()) : 0), 120, 1000); };
+/** 左右移動的最高速度。場地寬就飛快一點，從一頭到另一頭才不會太久。 */
+const topSpeed = () => 680 * Math.max(1, field() / 217) ** 0.68;
 
 /* ---------- 出怪 ---------- */
 const WHERE = [
   [8, ['lantern', 'lantern', 'drone']], [20, ['storm', 'lantern', 'balloon']], [30, ['balloon', 'storm', 'balloon', 'drone']],
   [42, ['meteor', 'balloon', 'satellite']], [54, ['satellite', 'junk', 'meteor']], [70, ['satellite', 'junk', 'meteor', 'ufo']], [1e9, ['meteor', 'ufo', 'meteor']],
 ];
-function add(kind, ox, good = false) {
-  const o = { kind, id: ++ids % 97, x: ox, x0: ox, y: -70, vx: 0, vy: 0, t: rnd(9), good, r: HITBOX[kind], sway: 0, dead: 0 };
+function add(kind, ox, good = false, up = 0) {
+  const o = { kind, id: ++ids % 97, x: ox, x0: ox, y: -70 - up, vx: 0, vy: 0, t: rnd(9), good, r: HITBOX[kind], sway: 0, dead: 0 };
   if (kind === 'drone' || kind === 'ufo') o.sway = rnd(75, 35);
   if (kind === 'meteor') { o.vy = rnd(150, 60); o.vx = rnd(30, -30); }
   if (kind === 'balloon' || kind === 'lantern') o.vy = -rnd(45, 15);
   things.push(o);
 }
+/* 難度的目標：不管畫面多寬，玩家身邊的障礙密度都差不多。畫面寬就一排多放幾個，高低錯開，永遠留 LANE 寬的縫。 */
+const LANE = 165;
 function spawnRow() {
-  const F = field(), hard = clamp(f.p / 60, 0, 1), aimed = () => clamp(x + rnd(50, -50), -F, F);
+  const F = field(), hard = clamp(f.p / 60, 0, 1), twice = lerp(0.08, 0.42, hard), wide = smooth(220, 560, F); // 場地寬比較好躲，wide 用來補回難度
   rowGap = lerp(300, 215, hard) * rnd(1.15, 0.9); sinceTea++;
-  if (sinceTea > 8 || (sinceTea > 3 && Math.random() < 0.17)) { sinceTea = 0; add('tea', rnd(F, -F), true); return; }
-  if (Math.random() < 0.05) { add('rocket', rnd(F, -F), true); return; }
-  const kinds = WHERE.find(([p]) => f.p < p)[1], a = Math.random() < 0.42 ? aimed() : rnd(F, -F);
-  add(pick(kinds), a);
-  if (Math.random() < lerp(0.08, 0.42, hard)) { const b = a + (a > 0 ? -1 : 1) * rnd(F * 1.25, 165); if (Math.abs(b) <= F) add(pick(kinds), b); }
+  const reach = Math.min(F, 430), handy = () => clamp(x, reach - F, F - reach) + rnd(reach, -reach); // 補給要放在飛得到的地方
+  if (sinceTea > 8 || (sinceTea > 3 && Math.random() < 0.17)) { sinceTea = 0; add('tea', handy(), true); return; }
+  if (Math.random() < 0.05) { add('rocket', handy(), true); return; }
+  const kinds = WHERE.find(([p]) => f.p < p)[1], aim = Math.random() < lerp(0.42, 0.54, wide), a = aim ? clamp(x + rnd(50, -50), -F, F) : rnd(F, -F);
+  const n = Math.round((F / 217) * (1 + twice * 0.8) * (1 + 0.2 * wide));
+  if (n < 2) {
+    add(pick(kinds), a);
+    if (Math.random() < twice) { const b = a + (a > 0 ? -1 : 1) * rnd(F * 1.25, LANE); if (Math.abs(b) <= F) add(pick(kinds), b); }
+    return;
+  }
+  const w = (2 * F) / n, room = (w - LANE) / 2, k0 = Math.ceil((-F - a) / w);
+  for (let k = k0; a + k * w <= F; k++) add(pick(kinds), k ? clamp(a + k * w + rnd(room, -room), -F, F) : a, false, k ? rnd(170) : 0);
 }
 
 /* ---------- 更新 ---------- */
 function update(dt) {
   now += dt;
   if (state === 'title' || state === 'count') {
-    if (Math.random() < dt * (celebrate > 0 ? 5 : 0.95) && bursts.length < 9) bloom(rnd(0.5, -0.5) * viewW(), rnd(430, 90));
+    // 輪流放在 101 兩側，間隔固定才不會好幾秒沒有煙火；跨年那一刻放得最密
+    if ((nextBloom -= dt) < 0 && bursts.length < 9) {
+      nextBloom = celebrate > 0 ? rnd(0.3, 0.12) : rnd(1.1, 0.55) * (calm ? 2.5 : 1); bloomSide = -bloomSide;
+      const far = Math.min(viewW() * 0.46, 800); bloom(bloomSide * rnd(far, far * 0.3), rnd(430, 90));
+    }
     if (state === 'title' && Math.random() < dt * 0.16) sideFire(8);
     celebrate = Math.max(0, celebrate - dt);
   }
@@ -144,7 +161,7 @@ function update(dt) {
     if (landT > 1.5) finish();
   }
   if (state === 'result') { tilt = Math.sin(now * 1.4) * 0.09; moveWorld(-46 * dt, dt); swing = Math.sin(now * 1.4 + 1) * 0.4; if (Math.random() < dt * 0.7) bloom(rnd(0.5, -0.5) * viewW(), rnd(0.5, 0.05) * viewH()); }
-  shake *= Math.exp(-dt * 6); flash *= Math.exp(-dt * 5); spin = lerp(spin, state === 'fly' ? vx * 0.0011 + Math.sin(now * 0.5) * 0.12 : Math.sin(now * 0.25) * 0.1, 1 - Math.exp(-dt * 5));
+  shake *= Math.exp(-dt * 6); flash *= Math.exp(-dt * 5); spin = lerp(spin, state === 'fly' ? (vx / topSpeed()) * 0.75 + Math.sin(now * 0.5) * 0.12 : Math.sin(now * 0.25) * 0.1, 1 - Math.exp(-dt * 5));
   for (const b of bits) { b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.kind === 'spark') { b.vx *= Math.exp(-dt * 2.4); b.vy += 330 * dt; } else { b.vx *= Math.exp(-dt * 2); } }
   bits = bits.filter((b) => b.t < b.life).slice(-520);
   for (const b of bursts) b.t += dt; bursts = bursts.filter((b) => b.t < LIFE);
@@ -167,12 +184,12 @@ function fly(dt) {
   lift = Math.min(1, lift + dt / 1.7);
   if (lift < 0.8 && Math.random() < dt * 60) billow(1);
   const auto = f.step(dt); if (auto) onSplit(auto);
-  const F = field(), dir = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
-  if (dir) tx = clamp(x + dir * 120, -F, F);
+  const F = field(), V = topSpeed(), dir = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
+  keyT = dir && dir === keyDir ? keyT + dt : 0; keyDir = dir; if (dir) tx = x + (dir * lerp(Math.min(V, 760), V, smooth(0.05, 0.4, keyT))) / 9; // 點一下是微調，按住才加到全速
   tx = clamp(tx, -F, F);
-  const want = clamp((tx - x) * 9, -680, 680) * smooth(0.1, 0.8, lift), pv = vx;
+  const want = clamp((tx - x) * 9, -V, V) * smooth(0.1, 0.8, lift), pv = vx;
   vx += (want - vx) * (1 - Math.exp(-dt * 14)); x += vx * dt;
-  tilt += (clamp(vx / 2100, -0.24, 0.24) + (f.safe > 0.3 ? Math.sin(now * 26) * 0.05 : 0) - tilt) * (1 - Math.exp(-dt * 10));
+  tilt += (clamp((vx / V) * 0.324, -0.24, 0.24) + (f.safe > 0.3 ? Math.sin(now * 26) * 0.05 : 0) - tilt) * (1 - Math.exp(-dt * 10));
   swingV += (-Math.sin(swing) * 40 - swingV * 1.4 - clamp((vx - pv) / Math.max(dt, 0.004), -5000, 5000) * 0.006) * dt; swing = clamp(swing + swingV * dt, -1.2, 1.2);
 
   const ds = scrollSpeed(f.speed) * dt * smooth(0, 0.5, lift + 0.12); climbed += ds; moveWorld(ds, dt);
@@ -231,9 +248,11 @@ function finish() {
 
 /* ---------- 繪圖 ---------- */
 // 場景交給 view.js；文字、油表、倒數畫在上面那層 2D 畫布，才會銳利。
-function label(text, lx, ly, size, col, align = 'center', big = size >= 30) {
+// 發光用幾層半透明粗筆畫疊出來。canvas 的 shadowBlur 在大螢幕上會卡住一整格。
+function label(text, lx, ly, size, col, align = 'center', big = size >= 30, glow = false) {
   ctx.font = big ? `${size}px ${FONT}` : `800 ${size}px ${SMALL}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  const glow = ctx.shadowBlur; ctx.shadowBlur = 0; ctx.lineWidth = size * (big ? 0.15 : 0.24); ctx.strokeStyle = `rgb(7 11 30 / ${big ? 0.8 : 0.6})`; ctx.strokeText(text, lx, ly); ctx.shadowBlur = glow; ctx.fillStyle = col; ctx.fillText(text, lx, ly);
+  if (glow) { const a = ctx.globalAlpha; ctx.strokeStyle = col; for (const [w, k] of [[0.62, 0.07], [0.46, 0.09], [0.32, 0.12]]) { ctx.globalAlpha = a * k; ctx.lineWidth = size * w; ctx.strokeText(text, lx, ly); } ctx.globalAlpha = a; }
+  ctx.lineWidth = size * (big ? 0.15 : 0.24); ctx.strokeStyle = `rgb(7 11 30 / ${big ? 0.8 : 0.6})`; ctx.strokeText(text, lx, ly); ctx.fillStyle = col; ctx.fillText(text, lx, ly);
 }
 const sceneNow = () => ({
   p: f.p, t: now, lift, climbed, x, ty: tipY(), viewH: viewH(), viewW: viewW(), tilt, spin, left: f.left, fuel: f.fuel, speed: f.speed, swing, shield: f.shield, shake, flash, hot: f.hot, flying: state === 'fly', burning: f.burning, calm,
@@ -246,19 +265,20 @@ function render() {
   const k = dpr * unit * zoom(), W = viewW(), H = viewH(), ty = tipY();
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ov.width, ov.height); ctx.setTransform(k, 0, 0, k, ov.width / 2, 0);
   for (const l of lines) {
-    const col = l.c ?? C.yolk, s = Math.min(25, W / 20), mine = !!l.text, text = mine ? `${l.text} ${heightText(l.text === '你的紀錄' ? best : rival)}` : `${l.m.name} ${heightText(l.m.h)}`;
-    if (l.y > -40 && l.y < H + 40) label(text, mine ? W / 2 - 16 : -W / 2 + 16, l.y - 20, mine ? s * 0.86 : s, col, mine ? 'right' : 'left', false);
+    const col = l.c ?? C.yolk, s = Math.max(Math.min(25, W / 20), 14 / (unit * zoom())), // 換算後至少 14px，手機橫放才讀得到
+       mine = !!l.text, text = mine ? `${l.text} ${heightText(l.text === '你的紀錄' ? best : rival)}` : `${l.m.name} ${heightText(l.m.h)}`;
+    if (l.y > -40 && l.y < H + 40) { ctx.globalAlpha = smooth(62, 84, (l.y - 20) * unit * zoom()); label(text, mine ? W / 2 - 16 : -W / 2 + 16, l.y - 20, mine ? s * 0.86 : s, col, mine ? 'right' : 'left', false); ctx.globalAlpha = 1; } // 離開上方按鈕才出現
   }
   if (state === 'count') countdown(ty);
   if (state === 'fly' && f.left) gauge(ty, W);
-  for (const q of pops) { const s = Math.min(1, q.t * 9), y = Math.max(ty + q.y - 62, 178 / (unit * zoom())) - q.t * 46; ctx.globalAlpha = 1 - smooth(0.75, 1.1, q.t); ctx.save(); ctx.translate(clamp(x, -W / 2 + 110, W / 2 - 110), y); ctx.scale(s * (1.25 - 0.25 * Math.min(1, q.t * 5)), s); ctx.shadowColor = q.c; ctx.shadowBlur = 22 * dpr; label(q.text, 0, 0, 44, q.c); ctx.restore(); ctx.globalAlpha = 1; }
+  for (const q of pops) { const s = Math.min(1, q.t * 9), y = Math.max(ty + q.y - 62, 178 / (unit * zoom())) - q.t * 46; ctx.globalAlpha = 1 - smooth(0.75, 1.1, q.t); ctx.save(); ctx.translate(clamp(x, -W / 2 + 110, W / 2 - 110), y); ctx.scale(s * (1.25 - 0.25 * Math.min(1, q.t * 5)), s); label(q.text, 0, 0, Math.max(44, 22 / (unit * zoom())), q.c, 'center', true, true); ctx.restore(); ctx.globalAlpha = 1; }
 }
 function countdown(ty) {
   const n = Math.max(0, Math.ceil(count / 0.9)), q = 1 - (((count / 0.9) % 1) + 1) % 1, cy = ty + 190, near = Math.abs(count) < 0.14;
   const g = ctx.createRadialGradient(0, cy, 0, 0, cy, 190); g.addColorStop(0, 'rgb(7 11 30 / .62)'); g.addColorStop(0.5, 'rgb(7 11 30 / .5)'); g.addColorStop(1, 'rgb(7 11 30 / 0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, cy, 190, 0, 6.29); ctx.fill();
-  ctx.save(); ctx.translate(0, cy); const s = calm ? 1 : 1.16 - 0.16 * smooth(0, 0.3, q); ctx.scale(s, s); ctx.shadowColor = n ? 'rgb(255 244 220 / .7)' : C.yolk; ctx.shadowBlur = 34 * dpr; label(String(n), 0, 0, 150, n ? C.cream : C.yolk); ctx.restore();
+  ctx.save(); ctx.translate(0, cy); const s = calm ? 1 : 1.16 - 0.16 * smooth(0, 0.3, q); ctx.scale(s, s); label(String(n), 0, 0, 150, n ? C.cream : C.yolk, 'center', true, true); ctx.restore();
   ctx.lineWidth = 5; ctx.strokeStyle = near ? '#fff' : 'rgb(255 244 220 / .8)'; ctx.beginPath(); ctx.arc(0, cy, 104, 0, 6.29); ctx.stroke();
-  ctx.save(); ctx.shadowColor = C.yolk; ctx.shadowBlur = 18 * dpr; ctx.lineWidth = near ? 9 : 6; ctx.strokeStyle = C.yolk; ctx.beginPath(); ctx.arc(0, cy, 104 + Math.max(0, count) * 88, 0, 6.29); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = C.yolk; ctx.beginPath(); ctx.arc(0, cy, 104 + Math.max(0, count) * 88, 0, 6.29); for (const [w, a] of [[26, 0.08], [17, 0.14], [near ? 9 : 6, 1]]) { ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke(); } ctx.restore();
 }
 function gauge(ty, W) {
   const s = x > W / 2 - 96 ? -1 : 1, gx = x + s * 58, y = ty + 60, h = 130, hot = f.hot, dry = f.fuel <= 0, beat = hot && !calm ? 1 + Math.sin(now * 34) * 0.12 : 1, ny = h * (1 - f.fuel);
@@ -300,6 +320,8 @@ new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; }).observe(stag
 
 /* ---------- 操作 ---------- */
 let steer = null;
+/** 手指拖 260px 左右就能從一頭到另一頭，橫拿時拇指才搆得到。 */
+const dragGain = () => clamp((2 * field() * unit * zoom()) / 260, 1.35, 2.4);
 const toX = (cx) => (cx - stage.getBoundingClientRect().left - cssW / 2) / (unit * zoom());
 stage.addEventListener('pointerdown', (e) => {
   if (paused || e.target.closest('a,button:not(#sep)') || (state !== 'count' && state !== 'fly')) return;
@@ -310,7 +332,7 @@ stage.addEventListener('pointerdown', (e) => {
 });
 addEventListener('pointermove', (e) => {
   if (state !== 'fly' || paused) return;
-  if (e.pointerType === 'mouse') { if (!keys.size) tx = toX(e.clientX); } else if (steer?.id === e.pointerId) tx = steer.tx + ((e.clientX - steer.x) * 1.35) / (unit * zoom());
+  if (e.pointerType === 'mouse') { if (!keys.size) tx = toX(e.clientX); } else if (steer?.id === e.pointerId) tx = steer.tx + ((e.clientX - steer.x) * dragGain()) / (unit * zoom());
 });
 const release = (e) => { if (steer?.id !== e.pointerId) return; const s = steer; steer = null; if (state === 'fly' && e.type === 'pointerup' && e.timeStamp - s.t < 230 && Math.abs(e.clientX - s.x0) < 14) split(); };
 addEventListener('pointerup', release); addEventListener('pointercancel', release);
@@ -331,7 +353,14 @@ $('resume').addEventListener('click', () => setPaused(false));
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly' && !held) setPaused(true); });
 addEventListener('blur', () => keys.clear());
 
+// 首頁點一下夜空，就在那裡放一發
+stage.addEventListener('click', (e) => {
+  if (state !== 'title' || !view || e.target.closest('a,button')) return;
+  const r = stage.getBoundingClientRect(), k = unit * zoom(); unlock(); sfx.firework(); if (bursts.length > 11) bursts.shift();
+  bloom((e.clientX - r.left - cssW / 2) / k, (e.clientY - r.top) / k);
+});
 $('start').addEventListener('click', start);
+$('hold').addEventListener('click', () => { if (state === 'fly') setPaused(true); });
 for (const b of document.querySelectorAll('[data-start]')) b.addEventListener('click', (e) => { e.preventDefault(); start(); });
 $('again').addEventListener('click', start);
 $('home').addEventListener('click', () => { reset(); setState('title'); });

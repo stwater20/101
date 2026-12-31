@@ -44,6 +44,7 @@ body:not([data-state="title"]) .lobby { opacity: 0; transform: translateY(40px);
 .cta:active { transform: translateY(2px) scale(.985); }
 
 .round { position: absolute; z-index: 5; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; color: var(--cream); background: rgb(7 11 30 / .62); border: 1px solid var(--edge); }
+#hold { right: auto; left: 12px; display: none; } body[data-state="fly"] #hold { display: grid; }
 #sound[aria-pressed="true"] .off, #sound[aria-pressed="false"] .on { display: none; }
 
 .hud { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 0; right: 0; display: grid; justify-items: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
@@ -82,6 +83,7 @@ dt { font-size: 13px; line-height: 1.5; color: var(--soft); } dd { margin: 0; fo
 .two button { min-height: 48px; border: 1px solid var(--edge); border-radius: 12px; background: rgb(255 255 255 / .08); font-weight: 700; font-size: 15px; }
 .two button:hover { background: rgb(255 255 255 / .16); } .two button:disabled { opacity: .5; }
 .plain { background: none; border: 0; padding: 10px 16px; min-height: 44px; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+.links { display: flex; justify-content: center; gap: 8px; } a.plain { color: inherit; display: grid; place-items: center; }
 #toast { position: absolute; z-index: 9; top: 74px; left: 50%; transform: translate(-50%, -20px); width: max-content; max-width: 90vw; padding: 10px 18px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge); color: var(--cream); font-weight: 700; opacity: 0; pointer-events: none; transition: .2s; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -91,7 +93,11 @@ dt { font-size: 13px; line-height: 1.5; color: var(--soft); } dd { margin: 0; fo
 /* 手機橫放 */
 @media (max-height: 500px) {
   .lobby { flex-direction: row; gap: 22px; height: calc(var(--u) * 180); } .more { position: relative; right: auto; bottom: auto; }
-  .result { width: min(680px, calc(100% - 24px)); padding-top: 14px; } .big { font-size: 44px; } .note { margin-bottom: 8px; } dl { margin-bottom: 10px; }
+  /* 成績卡改成左右兩欄：左邊看成績，右邊按按鈕，一個畫面就看得完 */
+  .result { width: min(720px, calc(100% - 24px)); padding: 16px 20px 10px; column-gap: 24px; }
+  body[data-state="result"] .result { display: grid; grid-template-columns: 1.05fr 1fr; grid-template-rows: auto auto auto auto 1fr; align-items: center; }
+  .result > * { grid-column: 1; } .result .tag { justify-self: center; } .big { font-size: 46px; } .place { font-size: 26px; } .note { margin-bottom: 6px; font-size: 15px; } .result dl { margin-bottom: 0; align-self: start; }
+  .result .cta { grid-area: 1 / 2 / 3 / 3; align-self: end; } .result .two { grid-area: 3 / 2 / 5 / 3; margin-top: 10px; align-self: start; } .result .links { grid-area: 5 / 2 / 6 / 3; align-self: end; }
   #sep { bottom: 20px; width: 80px; height: 80px; }
 }
 
